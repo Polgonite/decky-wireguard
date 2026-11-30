@@ -3,6 +3,11 @@
 Development documentation for [WireGuard for Decky](../README.md).
 Run the commands below from the repository root.
 
+- [Build](#build)
+- [Development environment and pre-commit](#development-environment-and-pre-commit)
+- [Testing](#testing)
+- [Branches and releases](#branches-and-releases) (maintainers)
+
 ## Build
 
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and Git.
@@ -40,10 +45,87 @@ available in TypeScript 7.
 The official build tooling currently has transitive npm advisories in its
 development dependencies, including `glob`, `minimatch`, and `deepmerge`.
 These packages are not shipped in the plugin archive; avoid building untrusted
-source trees. `npm audit --omit=dev` reports no runtime dependency advisories
-for the committed lockfile at creation time.
+source trees. To check the shipped runtime dependencies for advisories, run
+`uv run --locked npm audit --omit=dev`.
+
+## Development environment and pre-commit
+
+From the repository root, create the uv venv, install npm dependencies, and
+install the Git pre-commit hook:
+
+```sh
+uv sync --locked
+uv run --locked npm ci
+uv run --locked pre-commit install
+uv run --locked pre-commit run --all-files
+uv run --locked npm run package
+```
+
+The hooks lint Python with Ruff, lint JavaScript/TypeScript with ESLint, check
+frontend types, run backend tests, and validate Actions workflows (including
+embedded shell) with actionlint/ShellCheck. Python is selected by
+`.python-version`; `pyproject.toml` pins Node.js, pre-commit, Ruff, actionlint, and
+ShellCheck, and `uv.lock` locks their dependencies. Node.js, actionlint, and
+ShellCheck are supplied through Python wrapper packages. Local and CI commands
+use `--locked` so dependency changes require an explicit `uv lock`.
+
+The hooks invoke tools through `uv run --locked`, so they work without activating
+the venv, provided uv and Git are on your `PATH`. For an interactive shell with
+plain `npm`, `python3`, and `pre-commit` commands, activate it:
+
+```sh
+source .venv/bin/activate
+```
+
+VS Code retains the ESLint and Ruff extension recommendations in
+`.vscode/extensions.json`. Launch it from the activated shell so extensions can
+find the venv's Node.js and Python tools.
+
+### Committing from the terminal
+
+After the setup above, run these commands from the repository root:
+
+```sh
+git status --short
+git diff
+git add README.md src/index.tsx # Replace with the files you intend to commit.
+git diff --cached --check
+git diff --cached
+```
+
+Commit normally; the installed hook uses the uv environment and your existing
+Git identity:
+
+```sh
+git commit -m "Describe the change"
+git status --short
+git --no-pager log --oneline -1
+```
+
+If Git cannot resolve your identity, configure it first. If a hook
+fails, fix the reported issue and retry without bypassing hooks. If a hook
+rewrites files, review and stage those changes before retrying. An empty final
+status means the working tree is clean.
+
+## Testing
+
+Run the backend and frontend tests with:
+
+```sh
+uv run --locked npm test
+```
+
+Backend tests mock live NetworkManager and `wg` operations. When `nmcli` is
+installed they also exercise real offline profile conversion without accessing
+host network connections.
+`npm test` also exercises the frontend readiness monitor with mocked Steam APIs,
+including online/offline login, unfinished initialization, API errors, and unloading.
+Real Steam Deck/Decky integration must be checked on the device.
 
 ## Branches and releases
+
+This section is for maintainers publishing releases. Contributors only need
+the sections above.
 
 Two long-lived branches produce two kinds of release. Every push to them runs
 `.github/workflows/release.yml`: the [checks](#ci) must pass before the ZIP is
@@ -184,77 +266,3 @@ Three repository rulesets (Settings → Rules) protect the branches:
 
 If the **Checks** job is renamed, update the required status check, otherwise
 merges into `main` stay blocked.
-
-## Development environment and pre-commit
-
-From the repository root, create the uv venv, install npm dependencies, and
-install the Git pre-commit hook:
-
-```sh
-uv sync --locked
-uv run --locked npm ci
-uv run --locked pre-commit install
-uv run --locked pre-commit run --all-files
-uv run --locked npm run package
-```
-
-The hooks lint Python with Ruff, lint JavaScript/TypeScript with ESLint, check
-frontend types, run backend tests, and validate Actions workflows (including
-embedded shell) with actionlint/ShellCheck. Python is selected by
-`.python-version`; `pyproject.toml` pins Node.js, pre-commit, Ruff, actionlint, and
-ShellCheck, and `uv.lock` locks their dependencies. Node.js, actionlint, and
-ShellCheck are supplied through Python wrapper packages. Local and CI commands
-use `--locked` so dependency changes require an explicit `uv lock`.
-
-The hooks invoke tools through `uv run --locked`, so they work without activating
-the venv, provided uv and Git are on your `PATH`. For an interactive shell with
-plain `npm`, `python3`, and `pre-commit` commands, activate it:
-
-```sh
-source .venv/bin/activate
-```
-
-VS Code retains the ESLint and Ruff extension recommendations in
-`.vscode/extensions.json`. Launch it from the activated shell so extensions can
-find the venv's Node.js and Python tools.
-
-### Committing from the terminal
-
-After the setup above, run these commands from the repository root:
-
-```sh
-git status --short
-git diff
-git add README.md src/index.tsx # Replace with the files you intend to commit.
-git diff --cached --check
-git diff --cached
-```
-
-Commit normally; the installed hook uses the uv environment and your existing
-Git identity:
-
-```sh
-git commit -m "Describe the change"
-git status --short
-git --no-pager log --oneline -1
-```
-
-If Git cannot resolve your identity, configure it first. If a hook
-fails, fix the reported issue and retry without bypassing hooks. If a hook
-rewrites files, review and stage those changes before retrying. An empty final
-status means the working tree is clean.
-
-## Testing
-
-Run the backend and frontend tests with:
-
-```sh
-uv run --locked npm test
-```
-
-Backend tests mock live NetworkManager and `wg` operations. When `nmcli` is
-installed they also exercise real offline profile conversion without accessing
-host network connections.
-`npm test` also exercises the frontend readiness monitor with mocked Steam APIs,
-including online/offline login, unfinished initialization, API errors, and unloading.
-Real Steam Deck/Decky integration must be checked on the device.
