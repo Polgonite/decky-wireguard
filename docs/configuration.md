@@ -1,20 +1,136 @@
 # Configuration
 
 This guide covers creating and editing NetworkManager WireGuard profiles in
-Decky. For status explanations and failure diagnosis, see
-[Troubleshooting](troubleshooting.md).
+Decky and choosing how they start. For status explanations and failure
+diagnosis, see [Troubleshooting](troubleshooting.md).
+
+- [Requirements and profile scope](#requirements-and-profile-scope)
+- [Startup options](#startup-options)
+- [Add or edit a profile](#add-or-edit-a-profile)
+- [Saving, reloading, and conflicts](#saving-reloading-and-conflicts)
+- [Import a `.conf` file](#import-a-conf-file)
+- [Validation reference](#validation-reference)
+- [Advanced properties](#advanced-properties)
 
 ## Requirements and profile scope
 
 The plugin lists native NetworkManager WireGuard profiles, including
-disconnected profiles. It does not show profiles managed only by `wg-quick`.
-Profile editing requires NetworkManager 1.44 or newer, its matching `nmcli` and
-`libnm`. Smart connect's internet check also uses systemd's `busctl`.
+disconnected profiles. Saved `wg-quick` configurations are not listed, and
+tunnels started with `wg-quick` are not supported: a running one can appear as
+an incomplete, NetworkManager-generated connection and interfere with the
+plugin. See
+[Tunnels started with wg-quick](troubleshooting.md#tunnels-started-with-wg-quick).
+The plugin supports NetworkManager 1.44 or newer with matching `nmcli` and
+`libnm`. Older versions are unsupported. Smart connect's internet check also
+uses systemd's `busctl`.
 Peer status and probing require `wg` from `wireguard-tools`.
 
 The plugin does not support connections that require interactive password
 prompts. Keys must be saved in the NetworkManager profile. The backend runs with
 root privileges to manage profiles; install only trusted plugin builds.
+
+## Startup options
+
+Each connection has two mutually exclusive startup modes. Neither is required;
+with both off, the profile connects only when you select **Connect**.
+
+- **Smart connect** (recommended) disables NetworkManager autoconnect and lets
+  the plugin start the profile once boot has finished, Steam has logged in, and
+  the Deck has internet on a non-VPN connection.
+- **Connect during boot** enables NetworkManager's `connection.autoconnect`, so
+  the tunnel starts as early as NetworkManager can bring it up.
+
+Changing a mode does not immediately connect or disconnect the profile.
+
+### Why Smart connect waits
+
+A WireGuard profile that autoconnects at boot without being able to reach its
+server can stall SteamOS on the boot logo for minutes and leave Steam stuck on
+**Logging in...**, as reported in
+[ValveSoftware/SteamOS#2373](https://github.com/ValveSoftware/SteamOS/issues/2373).
+In the plugin author's testing, Steam tried to log in through a tunnel that had
+no internet access and hung until the tunnel went down. Once the Deck has
+working internet and Steam has logged in, starting the tunnel did not cause
+these problems. Smart connect's two waits target exactly those conditions.
+
+### Wait options
+
+With **Show advanced settings** enabled in **Settings**, Smart connect exposes
+two independent wait options. Both are on by default, including for profiles
+configured before the options existed, and keeping both on is recommended.
+
+- **Wait for Steam login** requires Steam's login services to be ready and
+  includes a completed Offline Mode login. This prevents Steam from trying to
+  log in through the tunnel.
+- **Wait for internet** requires NetworkManager to report `full` connectivity
+  on a connected Wi-Fi, Ethernet, Bluetooth, or mobile-data device. The
+  NetworkManager connectivity check must be configured and enabled; VPN
+  connectivity, Wi-Fi association alone, captive portals, and limited
+  connectivity do not qualify. Turn this off for private or offline-only VPNs
+  that never need internet access.
+
+The options are saved per profile and retained when Smart connect or the
+advanced settings display is turned off. They do not affect NetworkManager
+boot autoconnect or manual Connect actions.
+
+### Enable the connectivity check
+
+In Desktop Mode, open Konsole and check NetworkManager's settings:
+
+```sh
+nm=org.freedesktop.NetworkManager
+nm_path=/org/freedesktop/NetworkManager
+busctl --system get-property "$nm" "$nm_path" "$nm" ConnectivityCheckAvailable ConnectivityCheckEnabled
+```
+
+The first line tells you whether a check is available; the second tells you
+whether it is enabled. If both say `b true`, skip straight to verification.
+
+1. **If the first line says `b false`:** Run
+   `sudoedit /etc/NetworkManager/conf.d/90-connectivity.conf` and add the
+   settings below. This example makes NetworkManager periodically contact
+   Arch Linux's check server. Use your network administrator's check URL and
+   expected response instead if provided.
+
+   ```ini
+   [connectivity]
+   uri=https://ping.archlinux.org/nm-check.txt
+   response=NetworkManager is online
+   interval=300
+   ```
+
+   Save the file, then run `sudo nmcli general reload conf` and repeat the
+   `busctl` check.
+2. **If the second line says `b false`:** In the same Konsole session, run
+   `sudo busctl --system set-property "$nm" "$nm_path" "$nm" ConnectivityCheckEnabled b true`.
+   Repeat the check; both lines should now say `b true`.
+
+To verify, run `nmcli networking connectivity check`, then
+`nmcli -f TYPE,STATE,IP4-CONNECTIVITY,IP6-CONNECTIVITY device status`. Smart
+connect needs `full` on a connected non-VPN device such as Wi-Fi or Ethernet.
+If you see `portal`, sign in to the network's portal and check again.
+
+### Traffic before and outside the tunnel
+
+Smart connect is not a kill switch, and no combination of startup modes or wait
+options makes the plugin one. While Smart connect waits, and whenever a tunnel
+is down, traffic uses the non-VPN connection. Which traffic uses a connected
+tunnel depends on the profile's own routes and DNS. If you require that all
+traffic always goes through the VPN, this plugin cannot guarantee it.
+
+### Smart connect behavior
+
+The plugin attempts Smart connect once per profile per boot; profiles already
+connected or connecting are left alone. When a requirement is unmet, the
+management page shows what Smart connect is waiting for and checks again every
+five seconds. Activation or readiness-check errors are shown in the panel
+without automatic retries. A manual Connect or Disconnect cancels that
+profile's pending automatic activation for the current boot. If an external
+NetworkManager edit re-enables autoconnect for a Smart connect profile, the
+plugin skips it and reports the conflict.
+
+For the boot lifecycle, Steam heartbeat, and exact readiness checks, see
+[How it works](how-it-works.md#smart-connect-lifecycle).
 
 ## Add or edit a profile
 
@@ -34,26 +150,21 @@ A listening peer can learn its endpoint from authenticated incoming packets.
 Peer options not shown by the editor are preserved when an existing peer is
 saved. Profile changes take effect the next time the tunnel connects; saving
 does not itself connect or disconnect it. Leaving with unsaved edits asks for
-confirmation. Back is unavailable while saving or reloading a saved profile.
-If a save succeeds but reloading fails, the editor keeps the draft visible.
-Select **Retry reload** to read the saved profile before editing again; this
-does not repeat the write. If another editor changes the profile, choose
-**Reload and keep my edits** to combine changes to different fields. If both
-copies changed the same field (including the peer list) differently, the draft
-is kept and nothing is written. A key edit also conflicts if another editor
-changed that key's storage policy. Use NetworkManager's editor to change
-agent-owned or non-saved keys; Decky will not convert them to disk-stored keys.
-Address edits also conflict with an external IP method change if saving would
-overwrite that method. A peer already saved
-with equivalent settings does not conflict, even if Allowed IPs or keepalive
-have been normalized. **Discard edits and reload** asks for
 confirmation.
-If a save
-times out, check the profile in the connection list before retrying: the
-complete change may already have reached disk. Retrying the same new draft
-reuses its UUID instead of creating a second profile. If the existing profile
-cannot be verified as an exact match, **Open existing profile** lets you
-inspect it after confirming that you want to discard the draft.
+
+## Saving, reloading, and conflicts
+
+| Situation | What happens |
+| --- | --- |
+| Saving or reloading is in progress | Back is unavailable until it finishes. |
+| The save succeeded but reloading failed | The editor keeps the draft visible. **Retry reload** reads the saved profile before you edit again; it does not repeat the write. |
+| Another editor changed the profile | **Reload and keep my edits** combines changes to different fields. **Discard edits and reload** asks for confirmation first. |
+| Both copies changed the same field differently (including the peer list) | The draft is kept and nothing is written. |
+| You edited a key whose storage policy another editor changed | Treated as a conflict. Use NetworkManager's editor for agent-owned or non-saved keys; Decky will not convert them to disk-stored keys. |
+| You edited addresses and the IP method changed externally | Treated as a conflict if saving would overwrite that method. |
+| A peer is already saved with equivalent settings | Not a conflict, even if Allowed IPs or keepalive were normalized. |
+| A save timed out | Check the profile in the connection list before retrying; the complete change may already be on disk. Retrying the same new draft reuses its UUID instead of creating a second profile. |
+| The existing profile cannot be verified as an exact match | **Open existing profile** lets you inspect it after confirming that you want to discard the draft. |
 
 ## Import a `.conf` file
 
@@ -85,7 +196,7 @@ Desktop Mode imports may enable NetworkManager autoconnect. Review their startup
 settings before rebooting. Keep configuration files and private keys out of
 this repository.
 
-## Validation
+## Validation reference
 
 The editor validates the full draft, including unchanged and imported fields,
 before saving. Errors identify the affected field without echoing private or
@@ -107,6 +218,8 @@ preshared keys.
 Separate lists with commas or whitespace. The plugin generates an interface
 name for new profiles. It validates existing interface names and selected
 NetworkManager IP settings before applying advanced edits.
+
+## Advanced properties
 
 For native WireGuard, IPv4 methods are limited to `manual` or `disabled`; IPv6
 also permits `ignore` and `link-local`. `manual` requires at least one address
@@ -138,47 +251,6 @@ NetworkManager discards `may-fail=no` when the IP method is `disabled` or
 These are local compatibility checks, not a connectivity test. They cannot
 verify that the remote peer has matching keys, accepts the chosen addresses, or
 is reachable.
-
-## Startup options
-
-Each connection has two mutually exclusive startup modes:
-
-- **Connect during boot** enables NetworkManager's `connection.autoconnect`.
-- **Smart connect** disables NetworkManager autoconnect and lets the plugin
-  start the profile after systemd reports that boot is `running` or `degraded`.
-
-Neither mode is required. Changing a mode does not immediately connect or
-disconnect the profile. The plugin attempts Smart connect once per profile per
-boot; profiles already connected or connecting are left alone. Because the VPN
-is not active yet, normal network traffic may use the non-VPN connection before
-Smart connect activates it. Smart connect is not a kill switch.
-
-With **Show advanced settings** enabled in **Settings**, Smart connect exposes
-two independent wait options:
-
-- **Wait for Steam login** requires Steam's login services to be ready and
-  includes a completed Offline Mode login.
-- **Wait for internet** requires NetworkManager to report `full` connectivity
-  on a connected Wi-Fi, Ethernet, Bluetooth, or mobile-data device. The
-  NetworkManager connectivity check must be configured and enabled; VPN
-  connectivity, Wi-Fi association alone, captive portals, and limited
-  connectivity do not qualify.
-
-Both wait options default to enabled, including for profiles configured before
-the options existed. They are saved per profile and retained when Smart
-connect or the advanced settings display is turned off. They do not affect
-NetworkManager boot autoconnect or manual Connect actions. Turn off the internet
-requirement for private or offline-only VPNs.
-
-When a requirement is unmet, the management page shows what Smart connect is
-waiting for and checks again every five seconds. Activation or readiness-check
-errors are shown in the panel without automatic retries. A manual Connect or
-Disconnect cancels that profile's pending automatic activation for the current
-boot. If an external NetworkManager edit re-enables autoconnect for a Smart
-connect profile, the plugin skips it and reports the conflict.
-
-For the boot lifecycle, Steam heartbeat, and exact readiness checks, see
-[How it works](how-it-works.md).
 
 ## References
 
