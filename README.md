@@ -5,10 +5,11 @@ View existing profiles, add or edit profiles, import a WireGuard configuration,
 and connect or disconnect tunnels without leaving the Decky quick-access panel.
 
 The plugin can also connect profiles during boot or wait for Steam login and
-internet readiness before connecting. Smart connect may allow normal network
-traffic before it connects. Peer status and traffic details help diagnose a
-connection, but a verified peer does not guarantee that all traffic is using
-the VPN.
+internet readiness before connecting. While Smart connect waits, traffic may
+use your non-VPN connection, depending on your NetworkManager routing setup.
+Smart connect is not a kill switch. Peer status and traffic details help
+diagnose a connection, but a verified peer does not guarantee that all traffic
+is using the VPN.
 
 ## Before you start
 
@@ -18,9 +19,12 @@ the VPN.
 - Saved keys in each profile. Connections that need an interactive password
   prompt are not supported.
 
-The backend needs root access to manage NetworkManager. Install only if you
-trust the source. Profiles created only with `wg-quick` are not shown; import
-their `.conf` file or add the profile through NetworkManager.
+For NetworkManager version and other system requirements, see
+[Configuration and startup](docs/configuration.md#requirements-and-profile-scope).
+The backend runs with root privileges to manage profiles, so install only
+plugin builds from a publisher you trust. Profiles created only with `wg-quick`
+are not shown; import their `.conf` file or add the profile through
+NetworkManager.
 
 ## Install
 
@@ -31,7 +35,7 @@ development builds that may be unstable.
 
 1. Enable Developer Mode in Decky Loader settings.
 2. Choose **Install Plugin from ZIP File** and select the downloaded ZIP.
-   Approve installation only if you trust the plugin.
+   Approve the Decky installation prompt.
 3. Open **WireGuard** from the Decky quick-access panel.
 
 If your Decky version does not offer ZIP installation, extract the archive so
