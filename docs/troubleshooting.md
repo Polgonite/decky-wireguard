@@ -39,6 +39,27 @@ NetworkManager may still complete the action.
 The local configuration checks validate syntax and NetworkManager compatibility,
 not whether the server has matching settings or is reachable.
 
+## Removing the plugin or recovering a profile
+
+Saved connection settings, including keys and **Connect during boot**, belong to
+NetworkManager profiles. Reloading or removing the plugin does not delete those
+profiles, disconnect active tunnels, or disable NetworkManager autoconnect.
+**Smart connect** requires the plugin and cannot start tunnels while it is removed.
+
+You can still manage profiles in Desktop Mode's network settings. For command-line
+recovery, find the profile's UUID with `nmcli connection show`. To disable
+NetworkManager autoconnect and disconnect that profile:
+
+```sh
+nmcli connection modify uuid "<UUID>" connection.autoconnect no
+nmcli connection down uuid "<UUID>"
+```
+
+To permanently delete the profile instead, use
+`nmcli connection delete uuid "<UUID>"`; back up its configuration first.
+To revert a plugin update, reinstall a known-good release ZIP through Decky
+Loader. Reinstalling the plugin does not undo saved profile edits.
+
 ## Smart connect does not activate
 
 The management page shows the current wait condition for a pending profile:
