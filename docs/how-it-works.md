@@ -5,6 +5,21 @@ startup, and decides whether a WireGuard peer has responded. For user-facing
 symptoms and diagnostic steps, see
 [Troubleshooting](troubleshooting.md).
 
+## In short
+
+- **Profiles** live in NetworkManager. The plugin reads and writes them through
+  NetworkManager; its own settings files store only startup, display, and
+  logging preferences, never keys.
+- **Smart connect** records each boot, waits until boot has finished, Steam has
+  logged in, and a non-VPN connection reports full internet access, then
+  connects each Smart connect profile once. It exists to avoid the boot and
+  login hangs described in
+  [Configuration](configuration.md#why-smart-connect-waits).
+- **Peer status** turns green only when the plugin sees new evidence that the
+  remote peer answered: a fresh handshake or newly received data. Small probes
+  sent through the tunnel prompt that answer; they are bound to the tunnel
+  interface and never fall back to Wi-Fi.
+
 ## Components and profile changes
 
 The Decky frontend lists NetworkManager profiles and sends actions to a Python
@@ -16,7 +31,7 @@ WireGuard keys do not appear in subprocess arguments.
 
 The backend checks the system bus socket's Linux peer credentials before sending
 settings. It accepts only root or the system D-Bus service account. Only
-[listed non-secret properties](configuration.md#validation) can be passed as
+[listed non-secret properties](configuration.md#advanced-properties) can be passed as
 arguments to `nmcli --offline`; WireGuard keys travel in the keyfile pipe.
 
 The editor uses the system `libnm` to prepare the full draft before changing a
@@ -119,7 +134,7 @@ session can return an authenticated keepalive. There is no nondisruptive
 command to force a new handshake on an already usable session.
 
 The verification process does not change routes, keys, or keepalive settings.
-The profile controls routes, DNS, AllowedIPs, and any kill-switch behavior.
+The profile controls routes, DNS, and AllowedIPs.
 Networks that block probes, missing endpoints, or unusable AllowedIPs can
 prevent verification even if other tunnel traffic works.
 
